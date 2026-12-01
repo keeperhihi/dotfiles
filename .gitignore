@@ -1,13 +1,7 @@
 # 本机私有源码：永远不进入 Git。
 private/
 
-# 应用凭据与运行时状态。
-.config/gh/hosts.yml
-.config/gh/hosts.yml.*
-.git-credentials
-.gitconfig.lock
-.ssh/known_hosts
-.ssh/known_hosts.old
+# 应用运行时状态。
 .viminfo
 .viminfo.tmp
 .net?rwhist
@@ -32,8 +26,6 @@ private/
 .zcompdump*
 .zhistory
 .zsh_history
-.npm/_cacache/
-.npm/_logs/
 .DS_Store
 Thumbs.db
 .dotfiles.*
@@ -44,9 +36,5 @@ Thumbs.db
 /.zprofile
 /.zimrc
 /.vimrc
-/.gitconfig
-/.npmrc
-/.ssh/config
-/.config/gh/config.yml
 /.config/zsh/interactive.zsh
 /.config/zsh/profile.zsh

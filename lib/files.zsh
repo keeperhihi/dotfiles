@@ -23,10 +23,11 @@ validate_parent_chain() {
   done
 }
 
+# 参数是 root 下的相对路径。写入前全部检查一遍，避免写到一半才遇到危险路径。
 validate_targets() {
-  local root="$1" record relative renderer mode target
-  for record in "${targets[@]}"; do
-    read -r relative renderer mode <<< "$record"
+  local root="$1" relative target
+  shift
+  for relative; do
     target="$root/$relative"
     validate_parent_chain "$target" "$root"
     [[ ! -e "$target" || -f "$target" || -L "$target" ]] \
@@ -61,27 +62,6 @@ shell_remainder() {
   ' "$input" > "$output" || die "dotfiles 的 Zsh 区块标记不完整或重复：$input"
 }
 
-# Zsh 入口的回滚只撤下自己的区块；其余目标仍恢复首次接管前的原样。
-# 先渲染全部入口，标记有误时不会写入任何 HOME 文件。
-prepare_shell_restore() {
-  local destination="$1" record relative renderer mode output
-  command mkdir -p "$destination"
-  for record in "${targets[@]}"; do
-    read -r relative renderer mode <<< "$record"
-    [[ "$relative" == .zshrc || "$relative" == .zprofile ]] || continue
-    output="$destination/$relative"
-    if [[ -f "$backup_dir/$relative" && ! -L "$backup_dir/$relative" ]]; then
-      command cp -p "$backup_dir/$relative" "$output"
-    fi
-    shell_remainder "$home_dir/$relative" "$output"
-    # 不替用户重新创建已删掉的入口；新建的空入口回滚后也移除。
-    if [[ ! -e "$home_dir/$relative" ]] || \
-      { [[ ! -s "$output" ]] && [[ ! -e "$backup_dir/$relative" ]]; }; then
-      command rm -f "$output"
-    fi
-  done
-}
-
 validate_source_tree() {
   local tree="$1" entry
   require_directory 源码 "$tree"
@@ -89,57 +69,82 @@ validate_source_tree() {
   [[ -z "$entry" ]] || die "源码不能包含符号链接或特殊文件：$entry"
 }
 
-# 备份里的 managed 记下接管过的目标。第一次接管的目标从 HOME 存原样，接管过的沿用已存的原样；
-# 没有第一次接管的目标时不创建 destination。
-snapshot_targets() {
-  local destination="$1" record relative renderer mode source_file
-  local -a managed=() fresh=()
-  [[ ! -f "$backup_dir/managed" ]] || managed=("${(@f)$(<"$backup_dir/managed")}")
-  for record in "${targets[@]}"; do
-    read -r relative renderer mode <<< "$record"
-    (( ${managed[(Ie)$relative]} )) || fresh+=("$relative")
-  done
-  (( ${#fresh} )) || return 0
+# HOME 里的目标不是链接，权限和内容都与渲染结果相同，才算不用改。
+same_file() {
+  local rendered="$1" target="$2" mode="$3"
+  local -a plain=( "$target"(N.f$mode) )
+  (( ${#plain} )) && command cmp -s "$rendered" "$target"
+}
 
+# 把 HOME 里这些文件的当前版本按相对路径存进 destination，链接和权限保持原样；
+# 当时不存在的文件记进 absent，撤销时删除。
+snapshot_files() {
+  local destination="$1" relative source_file
+  local -a absent=()
+  shift
   command mkdir -p -m 700 "$destination"
-  for relative in "${managed[@]}" "${fresh[@]}"; do
-    if (( ${managed[(Ie)$relative]} )); then
-      source_file="$backup_dir/$relative"
-    else
-      source_file="$home_dir/$relative"
-    fi
+  for relative; do
+    source_file="$home_dir/$relative"
     if [[ -e "$source_file" || -L "$source_file" ]]; then
       command mkdir -p -m 700 "$destination/${relative:h}"
       # -RP 在 BSD/GNU 上都保留链接本身；-p 保留原文件权限。
       command cp -RPp "$source_file" "$destination/$relative"
+    else
+      absent+=("$relative")
     fi
   done
-  print -rl -- "${managed[@]}" "${fresh[@]}" > "$destination/managed"
+  (( ! ${#absent} )) || print -rl -- "${absent[@]}" > "$destination/absent"
 }
 
-write_targets() {
-  local source_dir="$1" record relative renderer mode source_file target parent
-  for record in "${targets[@]}"; do
-    read -r relative renderer mode <<< "$record"
-    source_file="$source_dir/$relative"
-    if [[ "${action:-}" == restore && ( "$relative" == .zshrc || "$relative" == .zprofile ) ]]; then
-      source_file="$staging_dir/shell/$relative"
-    fi
-    target="$home_dir/$relative"
-    if [[ ! -e "$source_file" && ! -L "$source_file" ]]; then
-      # 安装前不存在的文件，在回滚时恢复为不存在。
-      command rm -f "$target"
-      continue
-    fi
+# 读出一份备份：backup_files 是存下来的文件，backup_absent 是当时不存在的文件。
+read_backup() {
+  local backup="$1"
+  backup_files=( "$backup"/**/*(ND^/) )
+  backup_files=( "${(@)backup_files#$backup/}" )
+  backup_files=( "${(@)backup_files:#absent}" )
+  backup_absent=()
+  [[ ! -f "$backup/absent" ]] || backup_absent=( ${(f)"$(<"$backup/absent")"} )
+}
 
-    parent="${target:h}"
-    command mkdir -p -m 700 "$parent"
-    target_staging="$(command mktemp -d "$parent/.dotfiles.XXXXXX")"
-    command cp -RPp "$source_file" "$target_staging/config"
-    # BSD/GNU mv 都可能进入指向目录的目标链接，先删除链接本身。
-    [[ ! -L "$target" ]] || command rm -f "$target"
-    command mv -f "$target_staging/config" "$target"
-    command rmdir "$target_staging"
-    target_staging=''
+# 按时间命名。同一秒内或时钟回拨时，接着最新一份编号，让最新的一份始终排在最后。
+next_backup() {
+  local name="$(command date +%Y%m%d-%H%M%S)" latest
+  local -i number=1
+  local -a backups=( "$backups_dir"/*(N/n) )
+  if (( ${#backups} )); then
+    latest="${backups[-1]:t}"
+    if [[ ! "$name" > "${latest%%.*}" ]]; then
+      [[ "$latest" != *.* ]] || number="${latest##*.}"
+      name="${latest%%.*}.$(( number + 1 ))"
+    fi
+  fi
+  print -r -- "$backups_dir/$name"
+}
+
+prune_backups() {
+  local -a backups=( "$backups_dir"/*(N/n) )
+  (( ${#backups} > backup_limit )) || return 0
+  command rm -rf "${(@)backups[1,${#backups}-backup_limit]}"
+}
+
+# 先复制到目标所在目录的临时位置再改名覆盖，HOME 里不会出现写了一半的文件。
+put_file() {
+  local source_file="$1" target="$2"
+  local parent="${target:h}"
+  command mkdir -p -m 700 "$parent"
+  target_staging="$(command mktemp -d "$parent/.dotfiles.XXXXXX")"
+  command cp -RPp "$source_file" "$target_staging/config"
+  # BSD/GNU mv 都可能进入指向目录的目标链接，先删除链接本身。
+  [[ ! -L "$target" ]] || command rm -f "$target"
+  command mv -f "$target_staging/config" "$target"
+  command rmdir "$target_staging"
+  target_staging=''
+}
+
+list_files() {
+  local label="$1" relative
+  shift
+  for relative; do
+    print -r -- "  $label~/$relative"
   done
 }

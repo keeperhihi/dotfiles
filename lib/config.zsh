@@ -1,5 +1,5 @@
 # install.sh 的目标清单与配置渲染；仅供内部加载。
-# 每条记录依次为 HOME 相对路径、renderer、安装权限。所有目标均备份。
+# 每条记录依次为 HOME 相对路径、renderer、安装权限。
 typeset -a targets=(
   '.zshrc zshrc 600'
   '.zprofile zprofile 600'
@@ -7,10 +7,6 @@ typeset -a targets=(
   '.config/zsh/profile.zsh profile 600'
   '.zimrc zimrc 644'
   '.vimrc vimrc 644'
-  '.gitconfig gitconfig 600'
-  '.npmrc npmrc 600'
-  '.ssh/config ssh_config 600'
-  '.config/gh/config.yml gh_config 644'
 )
 
 safe_relative_path() {
@@ -135,36 +131,15 @@ render_plain() {
       private_file="$private_dir/vim/vimrc"
       comment='" 由 install.sh 生成；请编辑 apps/vim 或 private/vim。'
       ;;
-    gitconfig)
-      shared_file="$repo_dir/apps/git/gitconfig"
-      private_file="$private_dir/git/gitconfig"
-      comment='# 由 install.sh 生成；请编辑 apps/git 或 private/git。'
-      ;;
-    npmrc)
-      shared_file="$repo_dir/apps/npm/npmrc"
-      private_file="$private_dir/npm/npmrc"
-      comment='# 由 install.sh 生成；请编辑 apps/npm 或 private/npm。'
-      ;;
-    ssh_config)
-      shared_file="$repo_dir/apps/ssh/config"
-      private_file="$private_dir/ssh/config"
-      comment='# 由 install.sh 生成；请编辑 apps/ssh 或 private/ssh。'
-      ;;
-    gh_config)
-      shared_file="$repo_dir/apps/gh/config.yml"
-      comment='# 由 install.sh 生成；请编辑 apps/gh/config.yml。'
-      ;;
     *) die "未知 renderer：$renderer" ;;
   esac
 
   print -r -- "$comment" > "$output"
   print -r >> "$output"
-  # OpenSSH 采用先出现的值，私有配置放在共享默认值之前。
-  [[ "$renderer" == ssh_config ]] || append_fragment "$shared_file" "$output"
+  append_fragment "$shared_file" "$output"
   if [[ -n "$private_file" && ( -e "$private_file" || -L "$private_file" ) ]]; then
     append_fragment "$private_file" "$output"
   fi
-  [[ "$renderer" != ssh_config ]] || append_fragment "$shared_file" "$output"
 }
 
 render_targets() {

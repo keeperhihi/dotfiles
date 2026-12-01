@@ -1,8 +1,9 @@
 - 忽略文件：编写时检查 `.gitignore`，并保持它与新增运行时文件同步；仓库已改为原生脚本，不再维护旧工具的忽略文件。
-- 入口：只通过 `./install.sh` 安装、`./install.sh -r` 回滚；每个目标只在第一次接管时备份原样，之后重装不覆盖。Zsh 启动文件只管理 dotfiles 区块，回滚仅撤下该区块；其余目标按接管记录恢复，成功回滚后清理。
-- 文件操作：备份、覆盖写入和回滚统一使用 `lib/files.zsh`；受管目标统一维护在 `lib/config.zsh`。
+- 范围：只接管 Zsh 和 Vim。会被工具或用户频繁直接改写的配置（如 Git、npm、SSH、gh）留在 HOME 由用户自己维护，不放进仓库。
+- 入口：只通过 `./install.sh` 安装、`./install.sh -r` 撤销。安装只写内容、权限或链接与渲染结果不一致的目标，写之前把它们的当前版本存进 `~/.local/state/dotfiles/backups/<时间>/`，只保留最近 10 份；`-r` 与最新一份互换，换下来的文件存成新备份顶替它。Zsh 启动文件只管理 dotfiles 区块。
+- 文件操作：比较、备份、写入和撤销统一使用 `lib/files.zsh`；受管目标统一维护在 `lib/config.zsh`。
 - 兼容性：外部命令同时考虑 macOS BSD 与 Linux GNU 语法；不要把 `--` 当成所有外部命令都支持的参数结束符。
-- 架构：日常维护内容放在 `apps/<app>` 的 shared 源码与 ignored `private/<app>`；`lib/config.zsh` 负责渲染。Zsh 主体生成到 `~/.config/zsh/{interactive,profile}.zsh`，`~/.zshrc` / `~/.zprofile` 通过 dotfiles 区块加载，保留其他内容。生成后的目标不依赖仓库路径。备份仅包含受管 HOME 文件，回滚不修改仓库源码。
+- 架构：日常维护内容放在 `apps/<app>` 的 shared 源码与 ignored `private/<app>`；`lib/config.zsh` 负责渲染。Zsh 主体生成到 `~/.config/zsh/{interactive,profile}.zsh`，`~/.zshrc` / `~/.zprofile` 通过 dotfiles 区块加载，保留其他内容。生成后的目标不依赖仓库路径。备份只包含被改动的 HOME 文件，撤销不修改仓库源码。
 - AI 接入：账号、密钥、网关和模型交给 Magpie。不要在共享或私有 Shell 片段中重新加入 AI 接入环境变量或模型包装函数；Magpie 的 agy 区块由它自己维护。
 - 命名：脚本名不用连字符；语义目录名不用下划线；使用语义名，不用序号表达加载顺序，Zsh 顺序统一写在 `apps/zsh/manifest.toml`。
 - 最终态：不保留兼容 shim、迁移文件或旧目录跳转；变更必须先在临时 HOME 中验证。
