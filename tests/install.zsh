@@ -269,35 +269,35 @@ for test_platform in Darwin Linux; do
   print -r -- 'export DOTFILES_TEST=private' > "$test_source/private/zsh/environment.zsh"
 
   # 从旧版整文件入口升级：旧主体移出入口，工具区块保留；入口已有区块时，安装和撤销都不动它。
-  new_home magpie
+  new_home 'tool block'
   cat > "$test_home/.zshrc" <<'EOF'
 # 由 install.sh 生成；请编辑 apps/zsh 或 private/zsh。
-export OLD_AI_ROUTE=old
+export OLD_SETTING=old
 
-# >>> magpie agy >>>
-agy() { print -r -- magpie; }
-# <<< magpie agy <<<
+# >>> example tool >>>
+example_tool() { print -r -- tool; }
+# <<< example tool <<<
 EOF
   run_install || fail '旧版 Zsh 入口交接失败'
   list_backups
-  check '升级前的入口在备份里' grep -q OLD_AI_ROUTE "${backups[-1]}/.zshrc"
-  check '旧生成主体已移出入口' test "$(grep -c OLD_AI_ROUTE "$test_home/.zshrc" || true)" = 0
-  check 'Magpie 区块仍在' grep -q 'agy()' "$test_home/.zshrc"
+  check '升级前的入口在备份里' grep -q OLD_SETTING "${backups[-1]}/.zshrc"
+  check '旧生成主体已移出入口' test "$(grep -c OLD_SETTING "$test_home/.zshrc" || true)" = 0
+  check '其他工具区块仍在' grep -q 'example_tool()' "$test_home/.zshrc"
   command cp "$test_home/.zshrc" "$test_root/entry"
-  run_install || fail '与 Magpie 共存时重装失败'
+  run_install || fail '与其他工具共存时重装失败'
   check '重复安装入口不变化' cmp -s "$test_root/entry" "$test_home/.zshrc"
   check '只存在一个 dotfiles 区块' test "$(grep -c '^# >>> dotfiles >>>$' "$test_home/.zshrc")" = 1
   # 验证实际 source 链，不启动 Zim 或其他外部程序。
   print -r -- 'export DOTFILES_ENTRY_TEST=loaded' > "$test_home/.config/zsh/interactive.zsh"
-  output="$(env HOME="$test_home" zsh -df -c 'source "$HOME/.zshrc"; print -r -- "$DOTFILES_ENTRY_TEST"; agy')"
-  check '默认入口同时加载主体和 Magpie 函数' test "$output" = $'loaded\nmagpie'
+  output="$(env HOME="$test_home" zsh -df -c 'source "$HOME/.zshrc"; print -r -- "$DOTFILES_ENTRY_TEST"; example_tool')"
+  check '默认入口同时加载主体和其他工具函数' test "$output" = $'loaded\ntool'
   print -r -- 'export AFTER_INSTALL=kept' >> "$test_home/.zshrc"
   command cp "$test_home/.zshrc" "$test_root/entry"
   run_install || fail '入口有后加内容时安装失败'
   list_backups
   check '入口已有区块时安装不改入口' cmp -s "$test_root/entry" "$test_home/.zshrc"
   check '没改的入口不进备份' test ! -e "${backups[-1]}/.zshrc"
-  run_install -r || fail 'Magpie 共存撤销失败'
+  run_install -r || fail '与其他工具共存时撤销失败'
   check '撤销不碰已有区块的入口' cmp -s "$test_root/entry" "$test_home/.zshrc"
   check '撤销换回被改过的主体' test "$(<"$test_home/.config/zsh/interactive.zsh")" = 'export DOTFILES_ENTRY_TEST=loaded'
 

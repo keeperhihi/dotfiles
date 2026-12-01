@@ -36,7 +36,7 @@ validate_targets() {
 }
 
 # 去掉自己的入口区块。旧版整文件生成的入口，其主体属于 dotfiles；
-# 第一个工具标记开始的尾部仍保留（例如 Magpie 后加的 agy 区块）。
+# 从第一个工具区块标记开始保留尾部。
 shell_remainder() {
   local input="$1" output="$2"
   if [[ ! -e "$input" ]]; then
